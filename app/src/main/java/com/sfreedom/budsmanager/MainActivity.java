@@ -4,236 +4,137 @@ import android.Manifest;
 import android.app.Activity;
 import android.bluetooth.*;
 import android.bluetooth.le.*;
-import android.content.Intent;
+import android.content.*;
 import android.content.pm.PackageManager;
-import android.graphics.Canvas;
-import android.graphics.Paint;
-import android.graphics.Typeface;
+import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
-import android.os.Build;
-import android.os.Bundle;
-import android.os.Handler;
-import android.os.Looper;
+import android.net.Uri;
+import android.os.*;
 import android.provider.Settings;
-import android.view.Gravity;
-import android.view.View;
-import android.widget.Button;
-import android.widget.LinearLayout;
-import android.widget.ScrollView;
-import android.widget.TextView;
-import java.util.Set;
-import java.util.UUID;
+import android.view.*;
+import android.widget.*;
+import java.util.*;
 
 public class MainActivity extends Activity {
-    private static final int REQ_BT = 41;
-    private static final int REQ_SCAN = 42;
-    private final int bg=0xFF000000, panel=0xFF101014, cyan=0xFF00E5FF, white=0xFFF5F7FA, muted=0xFF9299A5;
-    private TextView deviceStatus,batteryValue,batteryHint,protocolStatus;
-    private BluetoothLeScanner bleScanner;
-    private BluetoothGatt activeGatt;
+    private final int BG=0xFF07090D, PANEL=0xFF111720, CYAN=0xFF39E7F5, WHITE=0xFFF4F7FB, MUTED=0xFF93A1B2, LINE=0xFF263341;
+    private LinearLayout root, content, nav;
+    private TextView connection, deviceName, battery, scanResult;
+    private BluetoothAdapter adapter;
+    private BluetoothProfile headsetProxy, a2dpProxy;
+    private BluetoothLeScanner scanner;
     private ScanCallback scanCallback;
+    private BluetoothGatt gatt;
+    private boolean scanning=false;
     private final Handler handler=new Handler(Looper.getMainLooper());
-    private boolean scanRunning=false, gattAttempted=false;
-    private BluetoothProfile headsetProxy,a2dpProxy;
-    private int profileReplies=0, checkGeneration=0;
-    private final java.util.Set<String> targetAddresses=new java.util.HashSet<>();
-    private int dp(float v){return (int)(v*getResources().getDisplayMetrics().density+0.5f);}
-    private GradientDrawable shape(int color,int radius,int stroke){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));if(stroke!=0)d.setStroke(dp(1),stroke);return d;}
-    private TextView text(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setGravity(Gravity.CENTER_VERTICAL);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
-    private LinearLayout col(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
-    private LinearLayout row(){LinearLayout l=new LinearLayout(this);l.setOrientation(0);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
+    private final Set<String> pairedTargetAddresses=new HashSet<>();
+    private String currentPage="HOME";
+    private int generation=0;
+    private int dp(float n){return (int)(n*getResources().getDisplayMetrics().density+.5f);}
+    private GradientDrawable bg(int color,int radius,int stroke){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));if(stroke!=0)d.setStroke(dp(1),stroke);return d;}
+    private TextView label(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setGravity(Gravity.CENTER_VERTICAL);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
+    private LinearLayout vertical(){LinearLayout l=new LinearLayout(this);l.setOrientation(1);return l;}
+    private LinearLayout horizontal(){LinearLayout l=new LinearLayout(this);l.setOrientation(0);l.setGravity(Gravity.CENTER_VERTICAL);return l;}
     private LinearLayout.LayoutParams lp(int w,int h){return new LinearLayout.LayoutParams(w<0?w:dp(w),h<0?h:dp(h));}
-    private void gap(LinearLayout p,int h){p.addView(new View(this),lp(1,h));}
-    private LinearLayout card(){LinearLayout c=col();c.setPadding(dp(18),dp(17),dp(18),dp(17));c.setBackground(shape(panel,20,0xFF292930));return c;}
-    @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(bg);getWindow().setNavigationBarColor(bg);if(Build.VERSION.SDK_INT>=29)getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR & 0);buildUi();}
-    private void buildUi(){
-        ScrollView sc=new ScrollView(this);sc.setBackgroundColor(bg);sc.setFillViewport(true);
-        LinearLayout root=col();root.setPadding(dp(20),dp(22),dp(20),dp(26));sc.addView(root);
-        LinearLayout head=row();Logo logo=new Logo();head.addView(logo,lp(58,58));
-        LinearLayout brand=col();brand.setPadding(dp(13),0,0,0);brand.addView(text("SFREEDOM",21,white,true));brand.addView(text("NECKBAND CONTROL SYSTEM",9,cyan,true));
-        head.addView(brand,new LinearLayout.LayoutParams(0,dp(58),1));TextView beta=text("BUILD 04",10,cyan,true);beta.setPadding(dp(10),dp(7),dp(10),dp(7));beta.setBackground(shape(0xFF06252A,30,0xFF005B66));head.addView(beta);root.addView(head);
-        gap(root,dp(30));root.addView(text("OWN THE\nSOUND.",38,white,true));gap(root,dp(5));root.addView(text("A control deck for your realme neckband.",14,muted,false));gap(root,dp(24));
-        LinearLayout dev=card();LinearLayout top=row();top.addView(text("DEVICE LINK",11,muted,true),new LinearLayout.LayoutParams(0,dp(22),1));top.addView(text("● BLUETOOTH",10,cyan,true));dev.addView(top);gap(dev,dp(13));
-        dev.addView(text("realme Buds",21,white,true));dev.addView(text("Wireless 5 Lite",13,muted,false));gap(dev,dp(13));
-        deviceStatus=text("Waiting for device scan",13,white,true);deviceStatus.setPadding(dp(12),dp(12),dp(12),dp(12));deviceStatus.setBackground(shape(0xFF08080A,12,0xFF25252C));dev.addView(deviceStatus);gap(dev,dp(12));
-        Button scan=button("CHECK LIVE CONNECTION",true);dev.addView(scan,lp(-1,50));scan.setOnClickListener(v->checkBluetooth());root.addView(dev);gap(root,dp(14));
-        LinearLayout bat=card();LinearLayout br=row();br.addView(text("BATTERY TELEMETRY",11,muted,true),new LinearLayout.LayoutParams(0,dp(22),1));br.addView(text("LIVE DATA",9,cyan,true));bat.addView(br);gap(bat,dp(8));
-        batteryValue=text("--%",40,cyan,true);bat.addView(batteryValue);batteryHint=text("Waiting for Android battery report from the neckband.",12,muted,false);bat.addView(batteryHint);root.addView(bat);gap(root,dp(14));
-        LinearLayout audio=card();audio.addView(text("CHANNEL LAB",11,muted,true));gap(audio,dp(9));audio.addView(text("LEFT   /   RIGHT   /   STEREO",17,white,true));gap(audio,dp(7));
-        audio.addView(text("Hardware channel switching will be enabled only if the neckband exposes a documented control command. No unsupported commands are sent.",12,muted,false));gap(audio,dp(13));
-        Button sound=button("OPEN SOUND SETTINGS",false);audio.addView(sound,lp(-1,48));sound.setOnClickListener(v->{try{startActivity(new Intent(Settings.ACTION_SOUND_SETTINGS));}catch(Exception e){startActivity(new Intent(Settings.ACTION_SETTINGS));}});root.addView(audio);gap(root,dp(14));
-        LinearLayout lab=card();lab.addView(text("BLUETOOTH PROTOCOL LAB",11,muted,true));gap(lab,dp(8));
-        lab.addView(text("READ-ONLY SERVICE DISCOVERY",16,white,true));gap(lab,dp(7));
-        lab.addView(text("Scans nearby BLE advertisements and lists GATT services exposed by a matching realme device. It does not write to the neckband or change firmware.",12,muted,false));gap(lab,dp(12));
-        protocolStatus=text("READY • No scan running",12,cyan,true);protocolStatus.setPadding(dp(11),dp(11),dp(11),dp(11));protocolStatus.setBackground(shape(0xFF08080A,12,0xFF25252C));lab.addView(protocolStatus);gap(lab,dp(12));
-        Button proto=button("START PROTOCOL SCAN",true);lab.addView(proto,lp(-1,50));proto.setOnClickListener(v->requestScanPermissions());root.addView(lab);gap(root,dp(18));
-        TextView note=text("NO FAKE NUMBERS. A paired device is not necessarily connected. GATT results appear only if the neckband advertises a BLE interface.",11,0xFF737B87,false);root.addView(note);
-        gap(root,dp(18));TextView foot=text("SFREEDOM  •  ENGINEERED FOR YOUR AUDIO",9,0xFF505761,true);foot.setGravity(Gravity.CENTER);root.addView(foot,lp(-1,28));setContentView(sc);
+    private void space(LinearLayout p,int h){p.addView(new View(this),lp(1,h));}
+    private LinearLayout card(){LinearLayout c=vertical();c.setPadding(dp(17),dp(16),dp(17),dp(16));c.setBackground(bg(PANEL,19,LINE));return c;}
+    @Override public void onCreate(Bundle b){super.onCreate(b);getWindow().setStatusBarColor(BG);getWindow().setNavigationBarColor(BG);getWindow().getDecorView().setSystemUiVisibility(0);adapter=BluetoothAdapter.getDefaultAdapter();buildShell();showPage("HOME");}
+    private void buildShell(){
+        root=vertical();root.setBackgroundColor(BG);
+        LinearLayout header=horizontal();header.setPadding(dp(20),dp(15),dp(20),dp(12));
+        TextView mark=label("S",27,0xFF001216,true);mark.setGravity(Gravity.CENTER);mark.setBackground(bg(CYAN,13,0));header.addView(mark,lp(43,43));
+        LinearLayout brand=vertical();brand.setPadding(dp(11),0,0,0);brand.addView(label("SFREEDOM",18,WHITE,true));brand.addView(label("AUDIO CONTROL SYSTEM",9,CYAN,true));
+        header.addView(brand,new LinearLayout.LayoutParams(0,dp(45),1));
+        TextView live=label("●  LIVE",10,CYAN,true);header.addView(live);root.addView(header);
+        View line=new View(this);line.setBackgroundColor(LINE);root.addView(line,lp(-1,1));
+        ScrollView scroll=new ScrollView(this);scroll.setFillViewport(true);content=vertical();content.setPadding(dp(19),dp(20),dp(19),dp(24));scroll.addView(content);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        nav=horizontal();nav.setPadding(dp(7),dp(8),dp(7),dp(8));nav.setBackgroundColor(0xFF0C1118);
+        String[] tabs={"HOME","AUDIO","DEVICE","SETTINGS"};
+        for(String tab:tabs){TextView b=label(tab,10,MUTED,true);b.setGravity(Gravity.CENTER);b.setPadding(0,dp(12),0,dp(12));b.setOnClickListener(v->showPage(tab));nav.addView(b,new LinearLayout.LayoutParams(0,dp(45),1));}
+        root.addView(nav);setContentView(root);
     }
-    private Button button(String label,boolean primary){Button b=new Button(this);b.setText(label);b.setAllCaps(false);b.setTextSize(12);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);b.setTextColor(primary?0xFF001014:cyan);b.setBackground(shape(primary?cyan:0xFF101A1D,14,primary?0:0xFF00616B));return b;}
-    private void checkBluetooth(){
-        if(Build.VERSION.SDK_INT>=31&&checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED){requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},REQ_BT);return;}readDevices();
+    private void showPage(String page){
+        currentPage=page;content.removeAllViews();
+        if(page.equals("HOME"))homePage();else if(page.equals("AUDIO"))audioPage();else if(page.equals("DEVICE"))devicePage();else settingsPage();
+        for(int i=0;i<nav.getChildCount();i++){TextView t=(TextView)nav.getChildAt(i);boolean selected=t.getText().toString().equals(page);t.setTextColor(selected?CYAN:MUTED);t.setBackground(selected?bg(0xFF14232B,12,0xFF1A6570):bg(0x00000000,12,0));}
     }
-    private void readDevices(){
+    private void heading(String eyebrow,String title,String subtitle){content.addView(label(eyebrow,10,CYAN,true));space(content,7);content.addView(label(title,29,WHITE,true));space(content,5);content.addView(label(subtitle,13,MUTED,false));space(content,20);}
+    private void homePage(){
+        heading("YOUR AUDIO SPACE","Own the sound.","A focused control center for your Bluetooth audio.");
+        LinearLayout d=card();LinearLayout top=horizontal();top.addView(label("MY DEVICE",10,MUTED,true),new LinearLayout.LayoutParams(0,dp(22),1));top.addView(label("BLUETOOTH",10,CYAN,true));d.addView(top);space(d,14);
+        deviceName=label("realme Buds Wireless 5 Lite",19,WHITE,true);d.addView(deviceName);space(d,10);
+        connection=label("Tap below to check the live connection.",12,MUTED,false);connection.setPadding(dp(12),dp(12),dp(12),dp(12));connection.setBackground(bg(0xFF090E14,12,LINE));d.addView(connection);space(d,12);
+        Button check=button("CHECK CONNECTION",true);d.addView(check,lp(-1,48));check.setOnClickListener(v->checkConnection());content.addView(d);space(content,13);
+        LinearLayout metrics=horizontal();LinearLayout b=card();b.addView(label("BATTERY",10,MUTED,true));space(b,8);battery=label("--%",27,CYAN,true);b.addView(battery);b.addView(label("Not exposed by device API",10,MUTED,false));metrics.addView(b,new LinearLayout.LayoutParams(0,-2,1));View gap=new View(this);metrics.addView(gap,lp(10,1));LinearLayout state=card();state.addView(label("APP STATUS",10,MUTED,true));space(state,8);state.addView(label("READY",22,0xFF62E6A6,true));state.addView(label("Tools available",10,MUTED,false));metrics.addView(state,new LinearLayout.LayoutParams(0,-2,1));content.addView(metrics);space(content,14);
+        quickCard("AUDIO STUDIO","Open sound and accessibility controls","AUDIO", "audio-waveform");space(content,10);quickCard("DEVICE MANAGER","Bluetooth settings and protocol diagnostics","DEVICE","bluetooth");
+        space(content,18);content.addView(label("HONEST STATUS  •  No simulated battery or fake hardware controls.",10,MUTED,false));
+    }
+    private void quickCard(String title,String desc,String page,String icon){LinearLayout c=card();c.addView(label(title,14,WHITE,true));space(c,5);c.addView(label(desc,11,MUTED,false));space(c,10);TextView go=label("OPEN  →",10,CYAN,true);c.addView(go);c.setOnClickListener(v->showPage(page));content.addView(c);}
+    private void audioPage(){
+        heading("SOUND TOOLS","Audio Studio","System-level controls supported by Android.");
+        LinearLayout c=card();c.addView(label("AUDIO CHANNELS",11,MUTED,true));space(c,9);c.addView(label("Mono audio and left/right balance",16,WHITE,true));space(c,7);c.addView(label("These controls open Android's own audio accessibility settings. Changes apply according to your phone's Android support.",12,MUTED,false));space(c,14);
+        Button a=button("OPEN AUDIO ACCESSIBILITY",true);c.addView(a,lp(-1,48));a.setOnClickListener(v->openSettings(Settings.ACTION_ACCESSIBILITY_SETTINGS));content.addView(c);space(content,12);
+        LinearLayout s=card();s.addView(label("SOUND & MEDIA",11,MUTED,true));space(s,8);s.addView(label("Volume, output and sound effects",15,WHITE,true));space(s,12);Button sound=button("OPEN SOUND SETTINGS",false);s.addView(sound,lp(-1,46));sound.setOnClickListener(v->openSettings(Settings.ACTION_SOUND_SETTINGS));content.addView(s);space(content,12);
+        LinearLayout note=card();note.addView(label("HARDWARE CHANNEL CONTROL",11,CYAN,true));space(note,8);note.addView(label("Independent physical left/right driver switching needs a command supported by the neckband firmware. Sfreedom will not pretend a phone-side balance slider powers off a driver.",12,MUTED,false));content.addView(note);
+    }
+    private void devicePage(){
+        heading("CONNECTION & DISCOVERY","Device Manager","Inspect Bluetooth state and available device services.");
+        LinearLayout c=card();c.addView(label("LIVE CONNECTION",11,MUTED,true));space(c,10);connection=label("Not checked yet.",13,WHITE,false);c.addView(connection);space(c,12);Button b=button("CHECK LIVE CONNECTION",true);c.addView(b,lp(-1,48));b.setOnClickListener(v->checkConnection());space(c,9);Button sys=button("OPEN BLUETOOTH SETTINGS",false);c.addView(sys,lp(-1,46));sys.setOnClickListener(v->openSettings(Settings.ACTION_BLUETOOTH_SETTINGS));content.addView(c);space(content,12);
+        LinearLayout lab=card();lab.addView(label("READ-ONLY PROTOCOL DISCOVERY",11,CYAN,true));space(lab,7);lab.addView(label("Checks nearby BLE advertisements and lists GATT services if the neckband exposes them. No unknown commands are sent.",12,MUTED,false));space(lab,12);scanResult=label("Ready. Scan only when your neckband is nearby.",11,WHITE,false);lab.addView(scanResult);space(lab,10);Button scan=button("START BLE SERVICE SCAN",false);lab.addView(scan,lp(-1,46));scan.setOnClickListener(v->requestScan());content.addView(lab);
+    }
+    private void settingsPage(){
+        heading("PREFERENCES","Settings","Manage Sfreedom and Android permissions.");
+        settingsCard("APP PERMISSIONS","Nearby devices and Bluetooth access",()->openAppDetails());space(content,10);
+        settingsCard("ANDROID BLUETOOTH","Pair, connect or forget devices",()->openSettings(Settings.ACTION_BLUETOOTH_SETTINGS));space(content,10);
+        settingsCard("ANDROID SOUND","System audio configuration",()->openSettings(Settings.ACTION_SOUND_SETTINGS));space(content,10);
+        settingsCard("ABOUT SFREEDOM","Version 1.1.0 • Neon Reactor",()->new AlertDialog.Builder(this).setTitle("Sfreedom 1.1.0").setMessage("Audio control companion. Hardware-specific functions are enabled only when supported by the device and Android.").setPositiveButton("OK",null).show());
+    }
+    private void settingsCard(String title,String sub,Runnable action){LinearLayout c=card();c.addView(label(title,13,WHITE,true));space(c,5);c.addView(label(sub,11,MUTED,false));c.setOnClickListener(v->action.run());content.addView(c);}
+    private Button button(String s,boolean primary){Button b=new Button(this);b.setText(s);b.setAllCaps(false);b.setTextSize(12);b.setTypeface(Typeface.DEFAULT,Typeface.BOLD);b.setTextColor(primary?0xFF001216:CYAN);b.setBackground(bg(primary?CYAN:0xFF13212A,13,primary?0:0xFF22616D));return b;}
+    private void openSettings(String action){try{startActivity(new Intent(action));}catch(Exception e){startActivity(new Intent(Settings.ACTION_SETTINGS));}}
+    private void openAppDetails(){Intent i=new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS);i.setData(Uri.parse("package:"+getPackageName()));startActivity(i);}
+    private boolean permitted(){return Build.VERSION.SDK_INT<31||checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)==PackageManager.PERMISSION_GRANTED;}
+    private void checkConnection(){
+        if(adapter==null){setConnection("Bluetooth is not available on this phone.");return;}
+        if(Build.VERSION.SDK_INT>=31&&!permitted()){requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},41);return;}
         try{
-            BluetoothAdapter adapter=BluetoothAdapter.getDefaultAdapter();
-            if(adapter==null){deviceStatus.setText("Bluetooth is not available on this phone.");return;}
-            if(!adapter.isEnabled()){deviceStatus.setText("BLUETOOTH OFF\\nTurn Bluetooth on and connect your neckband.");return;}
-            int generation=++checkGeneration;
-            profileReplies=0;
-            targetAddresses.clear();
-            if(Build.VERSION.SDK_INT>=31&&checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED){
-                deviceStatus.setText("Allow Nearby devices permission, then check again.");return;
-            }
-            for(BluetoothDevice d:adapter.getBondedDevices()){
-                if(isTarget(d.getName()))targetAddresses.add(d.getAddress());
-            }
-            deviceStatus.setText("CHECKING ANDROID AUDIO PROFILES...\\nWaiting for Bluetooth system response.");
-            boolean headsetRequested=adapter.getProfileProxy(this,profileListener,BluetoothProfile.HEADSET);
-            boolean a2dpRequested=adapter.getProfileProxy(this,profileListener,BluetoothProfile.A2DP);
-            if(!headsetRequested&&!a2dpRequested){
-                showPairedFallback("Android could not open audio profile connection.");return;
-            }
-            handler.postDelayed(()->{
-                if(generation==checkGeneration&&profileReplies<2)finishProfileCheck(generation,"Timed out waiting for Android Bluetooth profile response.");
-            },3000);
-        }catch(SecurityException e){deviceStatus.setText("Nearby devices permission required. Allow it and tap again.");}
-        catch(Exception e){deviceStatus.setText("Connection check failed: "+e.getClass().getSimpleName());}
+            if(!adapter.isEnabled()){setConnection("Bluetooth is OFF. Turn it on in Android settings.");return;}
+            pairedTargetAddresses.clear();
+            for(BluetoothDevice d:adapter.getBondedDevices())if(isTarget(d.getName()))pairedTargetAddresses.add(d.getAddress());
+            setConnection("Checking active Android audio profiles…");
+            int token=++generation;
+            if(headsetProxy!=null)inspect(headsetProxy);
+            if(a2dpProxy!=null)inspect(a2dpProxy);
+            adapter.getProfileProxy(this,new BluetoothProfile.ServiceListener(){
+                public void onServiceConnected(int profile,BluetoothProfile proxy){if(profile==BluetoothProfile.HEADSET)headsetProxy=proxy;else if(profile==BluetoothProfile.A2DP)a2dpProxy=proxy;inspect(proxy);}
+                public void onServiceDisconnected(int profile){if(profile==BluetoothProfile.HEADSET)headsetProxy=null;else if(profile==BluetoothProfile.A2DP)a2dpProxy=null;}
+            },BluetoothProfile.HEADSET);
+            adapter.getProfileProxy(this,new BluetoothProfile.ServiceListener(){
+                public void onServiceConnected(int profile,BluetoothProfile proxy){if(profile==BluetoothProfile.HEADSET)headsetProxy=proxy;else if(profile==BluetoothProfile.A2DP)a2dpProxy=proxy;inspect(proxy);}
+                public void onServiceDisconnected(int profile){if(profile==BluetoothProfile.HEADSET)headsetProxy=null;else if(profile==BluetoothProfile.A2DP)a2dpProxy=null;}
+            },BluetoothProfile.A2DP);
+            handler.postDelayed(()->{if(token==generation&&!connection.getText().toString().startsWith("CONNECTED"))setConnection("No active audio profile reported yet. Check the Android Bluetooth screen; some devices expose a different profile.");},3500);
+        }catch(SecurityException e){setConnection("Nearby devices permission is required.");}catch(Exception e){setConnection("Connection check error: "+e.getClass().getSimpleName());}
     }
-    private final BluetoothProfile.ServiceListener profileListener=new BluetoothProfile.ServiceListener(){
-        @Override public void onServiceConnected(int profile,BluetoothProfile proxy){
-            if(profile==BluetoothProfile.HEADSET)headsetProxy=proxy;
-            else if(profile==BluetoothProfile.A2DP)a2dpProxy=proxy;
-            inspectProfile(proxy);
-            profileReplies++;
-            if(profileReplies>=2)finishProfileCheck(checkGeneration,null);
-        }
-        @Override public void onServiceDisconnected(int profile){
-            if(profile==BluetoothProfile.HEADSET)headsetProxy=null;
-            else if(profile==BluetoothProfile.A2DP)a2dpProxy=null;
-        }
-    };
-    private void inspectProfile(BluetoothProfile proxy){
-        try{
-            for(BluetoothDevice d:proxy.getConnectedDevices()){
-                String name=d.getName();
-                if(isTarget(name)||targetAddresses.contains(d.getAddress())){
-                    deviceStatus.setText("● CONNECTED NOW\\n"+(name==null?"Paired realme neckband":name)+"\\nConfirmed by Android Bluetooth audio profile.");
-                    batteryValue.setText("--%");
-                    batteryHint.setText("Connected. Battery percentage is not exposed by the standard Android API for this device.");
-                    return;
-                }
-            }
-        }catch(SecurityException e){deviceStatus.setText("Nearby devices permission required.");}
+    private void inspect(BluetoothProfile proxy){
+        try{for(BluetoothDevice d:proxy.getConnectedDevices()){String n=d.getName();boolean target=isTarget(n)||pairedTargetAddresses.contains(d.getAddress());String shown=n==null?"Bluetooth audio device":n;setConnection((target?"CONNECTED • TARGET DEVICE\n":"CONNECTED AUDIO DEVICE\n")+shown+"\nReported by Android audio profile.");}}
+        catch(SecurityException e){setConnection("Nearby devices permission is required.");}
     }
-    private void finishProfileCheck(int generation,String note){
-        if(generation!=checkGeneration)return;
-        if(deviceStatus.getText().toString().startsWith("● CONNECTED NOW"))return;
-        boolean targetFound=false;
-        try{
-            if(headsetProxy!=null)for(BluetoothDevice d:headsetProxy.getConnectedDevices())if(isTarget(d.getName())||targetAddresses.contains(d.getAddress()))targetFound=true;
-            if(a2dpProxy!=null)for(BluetoothDevice d:a2dpProxy.getConnectedDevices())if(isTarget(d.getName())||targetAddresses.contains(d.getAddress()))targetFound=true;
-        }catch(SecurityException ignored){}
-        if(targetFound){deviceStatus.setText("● CONNECTED NOW\\nRealme neckband\\nConfirmed by Android Bluetooth audio profile.");}
-        else showPairedFallback(note);
-    }
-    private void showPairedFallback(String note){
-        try{
-            BluetoothAdapter adapter=BluetoothAdapter.getDefaultAdapter();
-            String pairedName=null;
-            for(BluetoothDevice d:adapter.getBondedDevices())if(isTarget(d.getName())){pairedName=d.getName();break;}
-            if(pairedName!=null)deviceStatus.setText("PAIRED, NOT CONFIRMED CONNECTED\\n"+pairedName+"\\n"+(note==null?"Android reports no active HEADSET/A2DP connection.":note));
-            else deviceStatus.setText("REALME DEVICE NOT FOUND\\nNo matching paired device was found.");
-            batteryValue.setText("--%");
-            batteryHint.setText("Battery telemetry unavailable.");
-        }catch(SecurityException e){deviceStatus.setText("Nearby devices permission required.");}
-    }
-    private boolean isTarget(String n){if(n==null)return false;String s=n.toLowerCase();return s.contains("realme")||s.contains("buds wireless 5 lite");}
-    private void requestScanPermissions(){
-        if(Build.VERSION.SDK_INT>=31){
-            String[] p={Manifest.permission.BLUETOOTH_SCAN,Manifest.permission.BLUETOOTH_CONNECT};
-            boolean a=checkSelfPermission(p[0])==PackageManager.PERMISSION_GRANTED;
-            boolean b=checkSelfPermission(p[1])==PackageManager.PERMISSION_GRANTED;
-            if(!a||!b){requestPermissions(p,REQ_SCAN);return;}
-        }else if(Build.VERSION.SDK_INT>=23&&checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=PackageManager.PERMISSION_GRANTED){
-            requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION},REQ_SCAN);return;
-        }
-        startProtocolScan();
-    }
-    private void startProtocolScan(){
-        try{
-            BluetoothAdapter adapter=BluetoothAdapter.getDefaultAdapter();
-            if(adapter==null||!adapter.isEnabled()){protocolStatus.setText("Bluetooth is OFF. Turn it on first.");return;}
-            bleScanner=adapter.getBluetoothLeScanner();
-            if(bleScanner==null){protocolStatus.setText("BLE scanner unavailable on this phone.");return;}
-            if(scanRunning)stopProtocolScan();
-            gattAttempted=false;
-            protocolStatus.setText("SCANNING • Looking for realme BLE advertisements...");
-            scanCallback=new ScanCallback(){
-                @Override public void onScanResult(int type,ScanResult result){handleScanResult(result);}
-                @Override public void onScanFailed(int error){scanRunning=false;protocolStatus.setText("Scan failed. Android BLE error: "+error);}
-            };
-            bleScanner.startScan(scanCallback);scanRunning=true;
-            handler.postDelayed(()->{stopProtocolScan();if(!gattAttempted)protocolStatus.setText("Scan finished. No matching realme BLE advertisement found. The neckband may use Bluetooth Classic only.");},12000);
-        }catch(SecurityException e){protocolStatus.setText("Bluetooth scan permission is required.");}
-        catch(Exception e){protocolStatus.setText("Could not start BLE scan: "+e.getClass().getSimpleName());}
-    }
-    private void handleScanResult(ScanResult result){
-        try{
-            BluetoothDevice d=result.getDevice();
-            String name=d.getName();
-            if((name==null||name.isEmpty())&&result.getScanRecord()!=null)name=result.getScanRecord().getDeviceName();
-            if(isTarget(name)&&!gattAttempted){
-                gattAttempted=true;
-                String foundName=name;
-                protocolStatus.setText("FOUND: "+foundName+"\nConnecting for read-only GATT discovery...");
-                stopProtocolScan();
-                activeGatt=d.connectGatt(this,false,gattCallback,BluetoothDevice.TRANSPORT_LE);
-            }
-        }catch(SecurityException e){protocolStatus.setText("Bluetooth connect permission is required.");}
-        catch(Exception e){protocolStatus.setText("Device found, but GATT connection failed: "+e.getClass().getSimpleName());}
+    private void setConnection(String s){runOnUiThread(()->{if(connection!=null)connection.setText(s);if(s.startsWith("CONNECTED")){if(battery!=null)battery.setText("--%");}});}
+    private boolean isTarget(String n){if(n==null)return false;String s=n.toLowerCase(Locale.ROOT);return s.contains("realme")||s.contains("buds wireless 5 lite");}
+    private void requestScan(){if(Build.VERSION.SDK_INT>=31){String[] p={Manifest.permission.BLUETOOTH_SCAN,Manifest.permission.BLUETOOTH_CONNECT};if(checkSelfPermission(p[0])!=0||checkSelfPermission(p[1])!=0){requestPermissions(p,42);return;}}else if(Build.VERSION.SDK_INT>=23&&checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION)!=0){requestPermissions(new String[]{Manifest.permission.ACCESS_FINE_LOCATION},42);return;}startScan();}
+    private void startScan(){
+        try{if(adapter==null||!adapter.isEnabled()){scanResult.setText("Turn Bluetooth on first.");return;}scanner=adapter.getBluetoothLeScanner();if(scanner==null){scanResult.setText("BLE scanner unavailable.");return;}stopScan();scanResult.setText("Scanning for realme BLE advertisements…");scanCallback=new ScanCallback(){
+            public void onScanResult(int type,ScanResult r){BluetoothDevice d=r.getDevice();String n=d.getName();if((n==null||n.isEmpty())&&r.getScanRecord()!=null)n=r.getScanRecord().getDeviceName();if(isTarget(n)){stopScan();scanResult.setText("Found "+n+". Opening read-only GATT discovery…");try{gatt=d.connectGatt(MainActivity.this,false,gattCallback,BluetoothDevice.TRANSPORT_LE);}catch(Exception e){scanResult.setText("GATT unavailable: "+e.getMessage());}}}
+            public void onScanFailed(int error){scanResult.setText("BLE scan failed: "+error);}
+        };scanner.startScan(scanCallback);scanning=true;handler.postDelayed(()->{stopScan();if(scanResult!=null&&scanResult.getText().toString().startsWith("Scanning"))scanResult.setText("No matching BLE advertisement. This neckband may use Bluetooth Classic only.");},12000);
+        }catch(SecurityException e){scanResult.setText("Bluetooth scan permission denied.");}catch(Exception e){scanResult.setText("Scan error: "+e.getClass().getSimpleName());}
     }
     private final BluetoothGattCallback gattCallback=new BluetoothGattCallback(){
-        @Override public void onConnectionStateChange(BluetoothGatt g,int status,int newState){
-            runOnUiThread(()->{
-                if(status!=BluetoothGatt.GATT_SUCCESS){protocolStatus.setText("GATT connection error: "+status);closeGatt();return;}
-                if(newState==BluetoothProfile.STATE_CONNECTED){
-                    protocolStatus.setText("CONNECTED • Requesting service list...");
-                    try{g.discoverServices();}catch(SecurityException e){protocolStatus.setText("Connect permission required.");}
-                }else if(newState==BluetoothProfile.STATE_DISCONNECTED){
-                    if(protocolStatus!=null)protocolStatus.setText("GATT disconnected. Scan again if needed.");
-                    closeGatt();
-                }
-            });
-        }
-        @Override public void onServicesDiscovered(BluetoothGatt g,int status){
-            runOnUiThread(()->{
-                if(status!=BluetoothGatt.GATT_SUCCESS){protocolStatus.setText("Service discovery failed: "+status);return;}
-                StringBuilder out=new StringBuilder("GATT SERVICES FOUND: "+g.getServices().size()+"\n");
-                for(BluetoothGattService service:g.getServices()){
-                    out.append("\nSERVICE ").append(service.getUuid()).append("\n");
-                    for(BluetoothGattCharacteristic c:service.getCharacteristics()){
-                        int p=c.getProperties();
-                        out.append("  CHARACTERISTIC ").append(c.getUuid()).append(" [");
-                        boolean comma=false;
-                        if((p&BluetoothGattCharacteristic.PROPERTY_READ)!=0){out.append("READ");comma=true;}
-                        if((p&BluetoothGattCharacteristic.PROPERTY_WRITE)!=0){if(comma)out.append(",");out.append("WRITE");comma=true;}
-                        if((p&BluetoothGattCharacteristic.PROPERTY_WRITE_NO_RESPONSE)!=0){if(comma)out.append(",");out.append("WRITE_NO_RESPONSE");comma=true;}
-                        if((p&BluetoothGattCharacteristic.PROPERTY_NOTIFY)!=0){if(comma)out.append(",");out.append("NOTIFY");comma=true;}
-                        if((p&BluetoothGattCharacteristic.PROPERTY_INDICATE)!=0){if(comma)out.append(",");out.append("INDICATE");}
-                        out.append("]\n");
-                    }
-                }
-                protocolStatus.setText(out.toString());
-            });
-        }
+        public void onConnectionStateChange(BluetoothGatt g,int status,int state){runOnUiThread(()->{if(status!=BluetoothGatt.GATT_SUCCESS){scanResult.setText("GATT error: "+status);closeGatt();}else if(state==BluetoothProfile.STATE_CONNECTED){scanResult.setText("Connected. Reading available service list…");g.discoverServices();}else if(state==BluetoothProfile.STATE_DISCONNECTED){scanResult.setText("GATT disconnected.");closeGatt();}});}
+        public void onServicesDiscovered(BluetoothGatt g,int status){runOnUiThread(()->{if(status!=BluetoothGatt.GATT_SUCCESS){scanResult.setText("Service discovery failed: "+status);return;}StringBuilder s=new StringBuilder("SERVICES FOUND: "+g.getServices().size()+"\n");for(BluetoothGattService service:g.getServices()){s.append("\n").append(service.getUuid()).append("\n");for(BluetoothGattCharacteristic c:service.getCharacteristics()){int p=c.getProperties();s.append("• ").append(c.getUuid()).append("  ");if((p&2)!=0)s.append("READ ");if((p&8)!=0)s.append("WRITE ");if((p&16)!=0)s.append("NOTIFY ");s.append("\n");}}scanResult.setText(s.toString());});}
     };
-    private void stopProtocolScan(){try{if(scanRunning&&bleScanner!=null&&scanCallback!=null)bleScanner.stopScan(scanCallback);}catch(SecurityException ignored){}scanRunning=false;}
-    private void closeGatt(){try{if(activeGatt!=null){activeGatt.disconnect();activeGatt.close();activeGatt=null;}}catch(Exception ignored){}}
-    @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED){if(r==REQ_BT)readDevices();else if(r==REQ_SCAN)requestScanPermissions();}else if(r==REQ_BT)deviceStatus.setText("Bluetooth permission denied.");else if(r==REQ_SCAN)protocolStatus.setText("Scan permission denied.");}
-    @Override protected void onDestroy(){stopProtocolScan();closeGatt();BluetoothAdapter a=BluetoothAdapter.getDefaultAdapter();if(a!=null){try{if(headsetProxy!=null)a.closeProfileProxy(BluetoothProfile.HEADSET,headsetProxy);if(a2dpProxy!=null)a.closeProfileProxy(BluetoothProfile.A2DP,a2dpProxy);}catch(Exception ignored){}}handler.removeCallbacksAndMessages(null);super.onDestroy();}
-    private class Logo extends View{
-        Paint p=new Paint(3);Logo(){super(MainActivity.this);}
-        protected void onDraw(Canvas c){float w=getWidth(),h=getHeight(),x=w/2,y=h/2;p.setShader(new android.graphics.LinearGradient(0,0,w,h,0xFF00F0FF,0xFF006BFF,android.graphics.Shader.TileMode.CLAMP));c.drawRoundRect(0,0,w,h,dp(18),dp(18),p);p.setShader(null);p.setColor(0xFF001014);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(3));p.setStrokeCap(Paint.Cap.ROUND);c.drawArc(x-dp(15),y-dp(15),x+dp(15),y+dp(15),210,120,false,p);c.drawLine(x-dp(13),y-dp(2),x-dp(13),y+dp(10),p);c.drawLine(x+dp(13),y-dp(2),x+dp(13),y+dp(10),p);c.drawCircle(x-dp(13),y+dp(10),dp(3),p);c.drawCircle(x+dp(13),y+dp(10),dp(3),p);p.setStyle(Paint.Style.STROKE);c.drawLine(x-dp(6),y+dp(3),x+dp(6),y+dp(3),p);}
-    }
+    private void stopScan(){try{if(scanning&&scanner!=null&&scanCallback!=null)scanner.stopScan(scanCallback);}catch(Exception ignored){}scanning=false;}
+    private void closeGatt(){try{if(gatt!=null){gatt.disconnect();gatt.close();gatt=null;}}catch(Exception ignored){}}
+    @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED){if(r==41)checkConnection();else if(r==42)requestScan();}else if(r==41)setConnection("Bluetooth permission denied. Enable Nearby devices permission in Settings.");else if(r==42&&scanResult!=null)scanResult.setText("Scan permission denied.");}
+    @Override protected void onDestroy(){stopScan();closeGatt();if(adapter!=null){try{if(headsetProxy!=null)adapter.closeProfileProxy(BluetoothProfile.HEADSET,headsetProxy);if(a2dpProxy!=null)adapter.closeProfileProxy(BluetoothProfile.A2DP,a2dpProxy);}catch(Exception ignored){}}handler.removeCallbacksAndMessages(null);super.onDestroy();}
 }
