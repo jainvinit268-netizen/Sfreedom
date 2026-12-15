@@ -26,17 +26,17 @@ jobs:
           aapt dump badging app/build/outputs/apk/debug/app-debug.apk | head -n 5
       - uses: actions/upload-artifact@v4
         with:
-          name: sfreedom-1.0.0-debug
+          name: sfreedom-1.1.0-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
       - name: Publish direct APK release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.0.0
-          name: Sfreedom 1.0.0 - Neon Reactor
+          tag_name: v1.1.0
+          name: Sfreedom 1.1.0 - Audio Control Center
           body: |
-            Sfreedom AMOLED black and neon-cyan release.
-            Includes paired-device scan for the Realme neckband and a shortcut to Android sound settings.
+            Sfreedom 1.1.0: AMOLED multi-screen audio control center.
+            Includes Home, Audio Studio, Device Manager, Settings, Bluetooth audio profile inspection, and read-only BLE GATT discovery.
             Important: Android public APIs do not expose reliable battery telemetry or independent driver power-off for this classic Bluetooth neckband. Paired status does not prove an active connection.
           prerelease: false
           make_latest: true
