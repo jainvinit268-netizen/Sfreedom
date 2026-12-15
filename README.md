@@ -1,14 +1,16 @@
-# Buds Battery Manager
+# Sfreedom Buds Manager
 
-An experimental Android companion app for checking Android audio settings and investigating battery reporting from the realme Buds Wireless 5 Lite.
+A dark, minimal Android companion prototype for realme Buds Wireless 5 Lite.
 
-## Current prototype (0.1)
-- Opens Android Accessibility settings so you can inspect whether your phone exposes left/right audio balance.
-- Explains the difference between muting an audio channel and physically powering down a speaker.
-- Does not yet read the neckband's battery level or control either speaker independently.
+## Version 0.2.0
+- Redesigned interface with an original in-app headphone mark.
+- Checks the Android paired-device list for a realme neckband (requires Bluetooth Connect permission on Android 12+).
+- Reports paired-device detection honestly; this basic check does not prove the neckband is currently connected.
+- Shows battery as unavailable unless Android exposes a reading. No battery percentage is fabricated.
+- Includes a shortcut to Android Accessibility settings.
 
-## Important hardware limitation
-The two earpieces are part of one wired neckband system. An app can only control what Android and the neckband firmware expose. Setting audio balance to one side is not proof that the other driver is electrically powered off or that battery life improves. We must measure this on the actual device.
+## Hardware/API limits
+The app cannot independently power down either wired earpiece using standard Android APIs. Left/right audio balance only changes audio levels and does not prove electrical shutdown or battery savings. Battery reporting depends on what the neckband firmware and Android expose.
 
 ## Build
-GitHub Actions builds a debug APK on pushes to `main` or when manually started from the Actions tab.
+GitHub Actions builds a debug APK and publishes a prerelease on pushes to main or manual workflow runs.
