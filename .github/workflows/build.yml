@@ -26,16 +26,16 @@ jobs:
           aapt dump badging app/build/outputs/apk/debug/app-debug.apk | head -n 5
       - uses: actions/upload-artifact@v4
         with:
-          name: sfreedom-1.1.0-debug
+          name: sfreedom-1.2.0-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
       - name: Publish direct APK release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v1.1.0
-          name: Sfreedom 1.1.0 - Audio Control Center
+          tag_name: v1.2.0
+          name: Sfreedom 1.2.0 - Neon Reactor Edition
           body: |
-            Sfreedom 1.1.0: AMOLED multi-screen audio control center.
+            Sfreedom 1.2.0: premium AMOLED Neon Reactor interface with custom Sfreedom launcher mark.
             Includes Home, Audio Studio, Device Manager, Settings, Bluetooth audio profile inspection, and read-only BLE GATT discovery.
             Important: Android public APIs do not expose reliable battery telemetry or independent driver power-off for this classic Bluetooth neckband. Paired status does not prove an active connection.
           prerelease: false
