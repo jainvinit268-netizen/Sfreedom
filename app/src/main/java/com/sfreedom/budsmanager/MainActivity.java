@@ -34,6 +34,9 @@ public class MainActivity extends Activity {
     private ScanCallback scanCallback;
     private final Handler handler=new Handler(Looper.getMainLooper());
     private boolean scanRunning=false, gattAttempted=false;
+    private BluetoothProfile headsetProxy,a2dpProxy;
+    private int profileReplies=0, checkGeneration=0;
+    private final java.util.Set<String> targetAddresses=new java.util.HashSet<>();
     private int dp(float v){return (int)(v*getResources().getDisplayMetrics().density+0.5f);}
     private GradientDrawable shape(int color,int radius,int stroke){GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(radius));if(stroke!=0)d.setStroke(dp(1),stroke);return d;}
     private TextView text(String s,int size,int color,boolean bold){TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);t.setGravity(Gravity.CENTER_VERTICAL);if(bold)t.setTypeface(Typeface.DEFAULT,Typeface.BOLD);return t;}
@@ -73,32 +76,77 @@ public class MainActivity extends Activity {
     }
     private void readDevices(){
         try{
-            BluetoothAdapter a=BluetoothAdapter.getDefaultAdapter();
-            if(a==null){deviceStatus.setText("Bluetooth is not available on this phone.");return;}
-            if(!a.isEnabled()){deviceStatus.setText("BLUETOOTH OFF\\nTurn Bluetooth on and connect your neckband.");return;}
-            BluetoothManager manager=(BluetoothManager)getSystemService(BLUETOOTH_SERVICE);
-            BluetoothDevice connected=null;
-            int[] profiles={BluetoothProfile.HEADSET,BluetoothProfile.A2DP};
-            for(int profile:profiles){
-                for(BluetoothDevice d:manager.getConnectedDevices(profile)){
-                    if(isTarget(d.getName())){connected=d;break;}
+            BluetoothAdapter adapter=BluetoothAdapter.getDefaultAdapter();
+            if(adapter==null){deviceStatus.setText("Bluetooth is not available on this phone.");return;}
+            if(!adapter.isEnabled()){deviceStatus.setText("BLUETOOTH OFF\\nTurn Bluetooth on and connect your neckband.");return;}
+            int generation=++checkGeneration;
+            profileReplies=0;
+            targetAddresses.clear();
+            if(Build.VERSION.SDK_INT>=31&&checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)!=PackageManager.PERMISSION_GRANTED){
+                deviceStatus.setText("Allow Nearby devices permission, then check again.");return;
+            }
+            for(BluetoothDevice d:adapter.getBondedDevices()){
+                if(isTarget(d.getName()))targetAddresses.add(d.getAddress());
+            }
+            deviceStatus.setText("CHECKING ANDROID AUDIO PROFILES...\\nWaiting for Bluetooth system response.");
+            boolean headsetRequested=adapter.getProfileProxy(this,profileListener,BluetoothProfile.HEADSET);
+            boolean a2dpRequested=adapter.getProfileProxy(this,profileListener,BluetoothProfile.A2DP);
+            if(!headsetRequested&&!a2dpRequested){
+                showPairedFallback("Android could not open audio profile connection.");return;
+            }
+            handler.postDelayed(()->{
+                if(generation==checkGeneration&&profileReplies<2)finishProfileCheck(generation,"Timed out waiting for Android Bluetooth profile response.");
+            },3000);
+        }catch(SecurityException e){deviceStatus.setText("Nearby devices permission required. Allow it and tap again.");}
+        catch(Exception e){deviceStatus.setText("Connection check failed: "+e.getClass().getSimpleName());}
+    }
+    private final BluetoothProfile.ServiceListener profileListener=new BluetoothProfile.ServiceListener(){
+        @Override public void onServiceConnected(int profile,BluetoothProfile proxy){
+            if(profile==BluetoothProfile.HEADSET)headsetProxy=proxy;
+            else if(profile==BluetoothProfile.A2DP)a2dpProxy=proxy;
+            inspectProfile(proxy);
+            profileReplies++;
+            if(profileReplies>=2)finishProfileCheck(checkGeneration,null);
+        }
+        @Override public void onServiceDisconnected(int profile){
+            if(profile==BluetoothProfile.HEADSET)headsetProxy=null;
+            else if(profile==BluetoothProfile.A2DP)a2dpProxy=null;
+        }
+    };
+    private void inspectProfile(BluetoothProfile proxy){
+        try{
+            for(BluetoothDevice d:proxy.getConnectedDevices()){
+                String name=d.getName();
+                if(isTarget(name)||targetAddresses.contains(d.getAddress())){
+                    deviceStatus.setText("● CONNECTED NOW\\n"+(name==null?"Paired realme neckband":name)+"\\nConfirmed by Android Bluetooth audio profile.");
+                    batteryValue.setText("--%");
+                    batteryHint.setText("Connected. Battery percentage is not exposed by the standard Android API for this device.");
+                    return;
                 }
-                if(connected!=null)break;
             }
-            if(connected!=null){
-                deviceStatus.setText("● CONNECTED NOW\\n"+connected.getName()+"\\nDetected through Android Bluetooth audio profile.");
-                batteryValue.setText("--%");
-                batteryHint.setText("Connection confirmed. Battery percentage is not exposed by the standard API for this device.");
-                return;
-            }
-            Set<BluetoothDevice> list=a.getBondedDevices();boolean paired=false;String pairedName="";
-            for(BluetoothDevice d:list){if(isTarget(d.getName())){paired=true;pairedName=d.getName();break;}}
-            if(paired)deviceStatus.setText("PAIRED, NOT CONNECTED\\n"+pairedName+"\\nAndroid reports no active HEADSET/A2DP connection.");
-            else deviceStatus.setText("NOT FOUND\\nNo matching paired or connected realme device.");
+        }catch(SecurityException e){deviceStatus.setText("Nearby devices permission required.");}
+    }
+    private void finishProfileCheck(int generation,String note){
+        if(generation!=checkGeneration)return;
+        if(deviceStatus.getText().toString().startsWith("● CONNECTED NOW"))return;
+        boolean targetFound=false;
+        try{
+            if(headsetProxy!=null)for(BluetoothDevice d:headsetProxy.getConnectedDevices())if(isTarget(d.getName())||targetAddresses.contains(d.getAddress()))targetFound=true;
+            if(a2dpProxy!=null)for(BluetoothDevice d:a2dpProxy.getConnectedDevices())if(isTarget(d.getName())||targetAddresses.contains(d.getAddress()))targetFound=true;
+        }catch(SecurityException ignored){}
+        if(targetFound){deviceStatus.setText("● CONNECTED NOW\\nRealme neckband\\nConfirmed by Android Bluetooth audio profile.");}
+        else showPairedFallback(note);
+    }
+    private void showPairedFallback(String note){
+        try{
+            BluetoothAdapter adapter=BluetoothAdapter.getDefaultAdapter();
+            String pairedName=null;
+            for(BluetoothDevice d:adapter.getBondedDevices())if(isTarget(d.getName())){pairedName=d.getName();break;}
+            if(pairedName!=null)deviceStatus.setText("PAIRED, NOT CONFIRMED CONNECTED\\n"+pairedName+"\\n"+(note==null?"Android reports no active HEADSET/A2DP connection.":note));
+            else deviceStatus.setText("REALME DEVICE NOT FOUND\\nNo matching paired device was found.");
             batteryValue.setText("--%");
             batteryHint.setText("Battery telemetry unavailable.");
-        }catch(SecurityException e){deviceStatus.setText("Bluetooth permission required. Tap again and allow Nearby devices.");}
-        catch(Exception e){deviceStatus.setText("Connection check failed: "+e.getClass().getSimpleName());}
+        }catch(SecurityException e){deviceStatus.setText("Nearby devices permission required.");}
     }
     private boolean isTarget(String n){if(n==null)return false;String s=n.toLowerCase();return s.contains("realme")||s.contains("buds wireless 5 lite");}
     private void requestScanPermissions(){
@@ -183,7 +231,7 @@ public class MainActivity extends Activity {
     private void stopProtocolScan(){try{if(scanRunning&&bleScanner!=null&&scanCallback!=null)bleScanner.stopScan(scanCallback);}catch(SecurityException ignored){}scanRunning=false;}
     private void closeGatt(){try{if(activeGatt!=null){activeGatt.disconnect();activeGatt.close();activeGatt=null;}}catch(Exception ignored){}}
     @Override public void onRequestPermissionsResult(int r,String[] p,int[] g){super.onRequestPermissionsResult(r,p,g);if(g.length>0&&g[0]==PackageManager.PERMISSION_GRANTED){if(r==REQ_BT)readDevices();else if(r==REQ_SCAN)requestScanPermissions();}else if(r==REQ_BT)deviceStatus.setText("Bluetooth permission denied.");else if(r==REQ_SCAN)protocolStatus.setText("Scan permission denied.");}
-    @Override protected void onDestroy(){stopProtocolScan();closeGatt();handler.removeCallbacksAndMessages(null);super.onDestroy();}
+    @Override protected void onDestroy(){stopProtocolScan();closeGatt();BluetoothAdapter a=BluetoothAdapter.getDefaultAdapter();if(a!=null){try{if(headsetProxy!=null)a.closeProfileProxy(BluetoothProfile.HEADSET,headsetProxy);if(a2dpProxy!=null)a.closeProfileProxy(BluetoothProfile.A2DP,a2dpProxy);}catch(Exception ignored){}}handler.removeCallbacksAndMessages(null);super.onDestroy();}
     private class Logo extends View{
         Paint p=new Paint(3);Logo(){super(MainActivity.this);}
         protected void onDraw(Canvas c){float w=getWidth(),h=getHeight(),x=w/2,y=h/2;p.setShader(new android.graphics.LinearGradient(0,0,w,h,0xFF00F0FF,0xFF006BFF,android.graphics.Shader.TileMode.CLAMP));c.drawRoundRect(0,0,w,h,dp(18),dp(18),p);p.setShader(null);p.setColor(0xFF001014);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(dp(3));p.setStrokeCap(Paint.Cap.ROUND);c.drawArc(x-dp(15),y-dp(15),x+dp(15),y+dp(15),210,120,false,p);c.drawLine(x-dp(13),y-dp(2),x-dp(13),y+dp(10),p);c.drawLine(x+dp(13),y-dp(2),x+dp(13),y+dp(10),p);c.drawCircle(x-dp(13),y+dp(10),dp(3),p);c.drawCircle(x+dp(13),y+dp(10),dp(3),p);p.setStyle(Paint.Style.STROKE);c.drawLine(x-dp(6),y+dp(3),x+dp(6),y+dp(3),p);}
