@@ -27,8 +27,8 @@ jobs:
       - name: Publish direct APK release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.3.0
-          name: Sfreedom v0.3.0 Neon Reactor
+          tag_name: v0.3.1
+          name: Sfreedom v0.3.1 Neon Reactor
           body: |
             AMOLED black and neon-cyan redesign.
             Adds paired Bluetooth device scan and reads battery level only when Android exposes it.
