@@ -53,7 +53,7 @@ public class MainActivity extends Activity {
         LinearLayout dev=card();LinearLayout top=row();top.addView(text("DEVICE LINK",11,muted,true),new LinearLayout.LayoutParams(0,dp(22),1));top.addView(text("● BLUETOOTH",10,cyan,true));dev.addView(top);gap(dev,dp(13));
         dev.addView(text("realme Buds",21,white,true));dev.addView(text("Wireless 5 Lite",13,muted,false));gap(dev,dp(13));
         deviceStatus=text("Waiting for device scan",13,white,true);deviceStatus.setPadding(dp(12),dp(12),dp(12),dp(12));deviceStatus.setBackground(shape(0xFF08080A,12,0xFF25252C));dev.addView(deviceStatus);gap(dev,dp(12));
-        Button scan=button("SCAN PAIRED DEVICES",true);dev.addView(scan,lp(-1,50));scan.setOnClickListener(v->checkBluetooth());root.addView(dev);gap(root,dp(14));
+        Button scan=button("CHECK LIVE CONNECTION",true);dev.addView(scan,lp(-1,50));scan.setOnClickListener(v->checkBluetooth());root.addView(dev);gap(root,dp(14));
         LinearLayout bat=card();LinearLayout br=row();br.addView(text("BATTERY TELEMETRY",11,muted,true),new LinearLayout.LayoutParams(0,dp(22),1));br.addView(text("LIVE DATA",9,cyan,true));bat.addView(br);gap(bat,dp(8));
         batteryValue=text("--%",40,cyan,true);bat.addView(batteryValue);batteryHint=text("Waiting for Android battery report from the neckband.",12,muted,false);bat.addView(batteryHint);root.addView(bat);gap(root,dp(14));
         LinearLayout audio=card();audio.addView(text("CHANNEL LAB",11,muted,true));gap(audio,dp(9));audio.addView(text("LEFT   /   RIGHT   /   STEREO",17,white,true));gap(audio,dp(7));
@@ -75,15 +75,30 @@ public class MainActivity extends Activity {
         try{
             BluetoothAdapter a=BluetoothAdapter.getDefaultAdapter();
             if(a==null){deviceStatus.setText("Bluetooth is not available on this phone.");return;}
-            if(!a.isEnabled()){deviceStatus.setText("Bluetooth is OFF. Turn it on and connect your neckband.");return;}
-            Set<BluetoothDevice> list=a.getBondedDevices();boolean found=false;
-            for(BluetoothDevice d:list){String n=d.getName();if(isTarget(n)){
-                found=true;deviceStatus.setText("PAIRED DEVICE FOUND\n"+n+"\nPaired does not confirm an active connection.");
+            if(!a.isEnabled()){deviceStatus.setText("BLUETOOTH OFF\\nTurn Bluetooth on and connect your neckband.");return;}
+            BluetoothManager manager=(BluetoothManager)getSystemService(BLUETOOTH_SERVICE);
+            BluetoothDevice connected=null;
+            int[] profiles={BluetoothProfile.HEADSET,BluetoothProfile.A2DP};
+            for(int profile:profiles){
+                for(BluetoothDevice d:manager.getConnectedDevices(profile)){
+                    if(isTarget(d.getName())){connected=d;break;}
+                }
+                if(connected!=null)break;
+            }
+            if(connected!=null){
+                deviceStatus.setText("● CONNECTED NOW\\n"+connected.getName()+"\\nDetected through Android Bluetooth audio profile.");
                 batteryValue.setText("--%");
-                batteryHint.setText("Standard Android APIs do not expose a reliable battery percentage for this classic Bluetooth neckband.");break;
-            }}
-            if(!found){deviceStatus.setText("No matching paired device. Pair the neckband in Bluetooth settings first.");batteryValue.setText("--%");batteryHint.setText("No battery data available.");}
-        }catch(SecurityException e){deviceStatus.setText("Bluetooth permission is needed to scan paired devices.");}
+                batteryHint.setText("Connection confirmed. Battery percentage is not exposed by the standard API for this device.");
+                return;
+            }
+            Set<BluetoothDevice> list=a.getBondedDevices();boolean paired=false;String pairedName="";
+            for(BluetoothDevice d:list){if(isTarget(d.getName())){paired=true;pairedName=d.getName();break;}}
+            if(paired)deviceStatus.setText("PAIRED, NOT CONNECTED\\n"+pairedName+"\\nAndroid reports no active HEADSET/A2DP connection.");
+            else deviceStatus.setText("NOT FOUND\\nNo matching paired or connected realme device.");
+            batteryValue.setText("--%");
+            batteryHint.setText("Battery telemetry unavailable.");
+        }catch(SecurityException e){deviceStatus.setText("Bluetooth permission required. Tap again and allow Nearby devices.");}
+        catch(Exception e){deviceStatus.setText("Connection check failed: "+e.getClass().getSimpleName());}
     }
     private boolean isTarget(String n){if(n==null)return false;String s=n.toLowerCase();return s.contains("realme")||s.contains("buds wireless 5 lite");}
     private void requestScanPermissions(){
