@@ -39,12 +39,12 @@ jobs:
       - name: Publish direct APK release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.1.0
-          name: Sfreedom v0.1.0
+          tag_name: v0.2.0
+          name: Sfreedom v0.2.0
           body: |
-            First experimental Android build for realme Buds Wireless 5 Lite.
+            Sfreedom Buds Manager 0.2.0: redesigned UI and paired-device check for realme Buds Wireless 5 Lite.
 
-            This is an early prototype. It does not yet switch off an individual earbud driver or guarantee extra battery life.
+            Battery reporting depends on Android and neckband firmware. This app does not independently power down either earpiece or guarantee extra battery life.
           prerelease: true
           make_latest: false
           overwrite_files: true
