@@ -65,8 +65,8 @@ public class MainActivity extends Activity {
             Set<BluetoothDevice> list=a.getBondedDevices();boolean found=false;
             for(BluetoothDevice d:list){String n=d.getName();if(n!=null&&(n.toLowerCase().contains("realme")||n.toLowerCase().contains("buds wireless 5 lite"))){
                 found=true;deviceStatus.setText("PAIRED DEVICE FOUND\n"+n+"\nPaired does not confirm an active connection.");
-                if(Build.VERSION.SDK_INT>=28){int level=d.getBatteryLevel();if(level>=0){batteryValue.setText(level+"%");batteryHint.setText("Battery level reported by Android Bluetooth API.");}else{batteryValue.setText("--%");batteryHint.setText("This neckband has not exposed battery telemetry to Android.");}}
-                else{batteryValue.setText("--%");batteryHint.setText("Battery API requires Android 9 or newer.");}break;
+                batteryValue.setText("--%");
+                batteryHint.setText("Paired device found. Standard Android APIs do not expose a reliable battery percentage for this classic Bluetooth neckband.");break;
             }}
             if(!found){deviceStatus.setText("No matching paired device. Pair the neckband in Bluetooth settings first.");batteryValue.setText("--%");batteryHint.setText("No battery data available.");}
         }catch(SecurityException e){deviceStatus.setText("Bluetooth permission is needed to scan paired devices.");}
