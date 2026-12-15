@@ -17,23 +17,28 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-      - name: Build debug APK
+      - name: Build Android APK
         run: gradle assembleDebug
+      - name: Verify APK
+        run: |
+          test -s app/build/outputs/apk/debug/app-debug.apk
+          ls -lh app/build/outputs/apk/debug/app-debug.apk
+          aapt dump badging app/build/outputs/apk/debug/app-debug.apk | head -n 5
       - uses: actions/upload-artifact@v4
         with:
-          name: sfreedom-neon-reactor-debug
+          name: sfreedom-1.0.0-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
       - name: Publish direct APK release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.3.1
-          name: Sfreedom v0.3.1 Neon Reactor
+          tag_name: v1.0.0
+          name: Sfreedom 1.0.0 - Neon Reactor
           body: |
-            AMOLED black and neon-cyan redesign.
-            Adds paired Bluetooth device scan and reads battery level only when Android exposes it.
-            Paired status is not proof of active connection. Independent driver power-off is not supported by standard Android APIs.
-          prerelease: true
-          make_latest: false
+            Sfreedom AMOLED black and neon-cyan release.
+            Includes paired-device scan for the Realme neckband and a shortcut to Android sound settings.
+            Important: Android public APIs do not expose reliable battery telemetry or independent driver power-off for this classic Bluetooth neckband. Paired status does not prove an active connection.
+          prerelease: false
+          make_latest: true
           overwrite_files: true
           files: app/build/outputs/apk/debug/app-debug.apk
