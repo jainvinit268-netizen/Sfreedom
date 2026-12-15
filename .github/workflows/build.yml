@@ -1,50 +1,38 @@
 name: Build Android APK
-
 on:
   workflow_dispatch:
   push:
     branches: [ "main" ]
-
 permissions:
   contents: write
-
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout source
-        uses: actions/checkout@v4
-
-      - name: Set up Java
-        uses: actions/setup-java@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.9"
-
       - name: Build debug APK
         run: gradle assembleDebug
-
-      - name: Upload APK as workflow artifact
-        uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v4
         with:
-          name: buds-battery-manager-debug
+          name: sfreedom-neon-reactor-debug
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
-
       - name: Publish direct APK release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v0.2.0
-          name: Sfreedom v0.2.0
+          tag_name: v0.3.0
+          name: Sfreedom v0.3.0 Neon Reactor
           body: |
-            Sfreedom Buds Manager 0.2.0: redesigned UI and paired-device check for realme Buds Wireless 5 Lite.
-
-            Battery reporting depends on Android and neckband firmware. This app does not independently power down either earpiece or guarantee extra battery life.
+            AMOLED black and neon-cyan redesign.
+            Adds paired Bluetooth device scan and reads battery level only when Android exposes it.
+            Paired status is not proof of active connection. Independent driver power-off is not supported by standard Android APIs.
           prerelease: true
           make_latest: false
           overwrite_files: true
